@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -43,7 +42,6 @@ func newRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
 
 func TestSubmitNotificationEnqueues(t *testing.T) {
 	s := newTestServer(t)
-	_ = net.ParseIP // keep import
 	seedDestination(t, s, true)
 	h := s.Handler()
 	code, body := callerPost(t, h, map[string]any{
@@ -104,6 +102,108 @@ func TestSubmitRequiresCallerKey(t *testing.T) {
 	s := newTestServer(t)
 	seedDestination(t, s, true)
 	req := httptestNewJSON("POST", "/notifications", map[string]any{"destination_id": "d1", "body": "x"})
+	// no X-API-Key
+	rec := newRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("code = %d, want 401", rec.Code)
+	}
+}
+
+func TestSubmitOverridesCallerAuth(t *testing.T) {
+	s := newTestServer(t)
+	seedDestination(t, s, true)
+	h := s.Handler()
+	code, body := callerPost(t, h, map[string]any{
+		"destination_id": "d1",
+		"body":           map[string]string{"x": "y"},
+		"headers": map[string]string{
+			"Authorization": "caller-override",
+			"Content-Type":  "caller-ct",
+		},
+	})
+	if *code != http.StatusAccepted {
+		t.Fatalf("code = %d body=%s", *code, body)
+	}
+	var resp struct{ ID string }
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		t.Fatalf("unmarshal submit response: %v", err)
+	}
+	n, err := s.store.GetNotification(context.Background(), resp.ID)
+	if err != nil {
+		t.Fatalf("GetNotification: %v", err)
+	}
+	if got := n.SnapshotHeaders["Authorization"]; got != "Bearer secret" {
+		t.Errorf("Authorization = %q, want %q (destination auth must win)", got, "Bearer secret")
+	}
+	if got := n.SnapshotHeaders["Content-Type"]; got != "application/json" {
+		t.Errorf("Content-Type = %q, want %q (destination static header must win)", got, "application/json")
+	}
+}
+
+func TestSubmitUnknownDestination(t *testing.T) {
+	s := newTestServer(t)
+	// no destination seeded; post to a nonexistent id
+	h := s.Handler()
+	code, _ := callerPost(t, h, map[string]any{
+		"destination_id": "nonexistent",
+		"body":           map[string]string{"x": "y"},
+	})
+	if *code != http.StatusBadRequest {
+		t.Errorf("code = %d, want 400 for unknown destination", *code)
+	}
+}
+
+func TestGetNotificationFound(t *testing.T) {
+	s := newTestServer(t)
+	seedDestination(t, s, true)
+	h := s.Handler()
+	// submit to get an id
+	code, body := callerPost(t, h, map[string]any{
+		"destination_id": "d1",
+		"body":           map[string]string{"x": "y"},
+	})
+	if *code != http.StatusAccepted {
+		t.Fatalf("submit code = %d body=%s", *code, body)
+	}
+	var submitResp struct{ ID string }
+	if err := json.Unmarshal([]byte(body), &submitResp); err != nil {
+		t.Fatalf("unmarshal submit response: %v", err)
+	}
+	// GET the notification
+	req := httptestNewJSON("GET", "/notifications/"+submitResp.ID, nil)
+	req.Header.Set("X-API-Key", "caller-key")
+	rec := newRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET code = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var dto notificationDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &dto); err != nil {
+		t.Fatalf("unmarshal DTO: %v", err)
+	}
+	if dto.Status != "pending" {
+		t.Errorf("status = %q, want %q", dto.Status, "pending")
+	}
+	if dto.DestinationID != "d1" {
+		t.Errorf("destination_id = %q, want %q", dto.DestinationID, "d1")
+	}
+}
+
+func TestGetNotificationNotFound(t *testing.T) {
+	s := newTestServer(t)
+	req := httptestNewJSON("GET", "/notifications/does-not-exist", nil)
+	req.Header.Set("X-API-Key", "caller-key")
+	rec := newRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("code = %d, want 404", rec.Code)
+	}
+}
+
+func TestGetNotificationRequiresCallerKey(t *testing.T) {
+	s := newTestServer(t)
+	req := httptestNewJSON("GET", "/notifications/whatever", nil)
 	// no X-API-Key
 	rec := newRecorder()
 	s.Handler().ServeHTTP(rec, req)

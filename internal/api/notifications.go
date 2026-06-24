@@ -79,7 +79,7 @@ func (s *Server) submitNotification(w http.ResponseWriter, r *http.Request) {
 		EventType:       in.EventType,
 	}
 	if err := s.store.Enqueue(r.Context(), n); err != nil {
-		if errors.Is(err, store.ErrDuplicate) {
+		if errors.Is(err, store.ErrDuplicate) && in.IdempotencyKey != "" {
 			// race: another request inserted same key first; return that one
 			if existing, gerr := s.store.GetByIdempotencyKey(r.Context(), in.IdempotencyKey); gerr == nil {
 				writeJSON(w, http.StatusOK, submitResponse{existing.ID, string(existing.Status)})
