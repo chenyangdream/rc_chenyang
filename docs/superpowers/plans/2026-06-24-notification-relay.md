@@ -1057,7 +1057,7 @@ Append to `internal/store/store.go` (sentinel):
 var ErrDuplicate = errors.New("duplicate idempotency key")
 ```
 
-Append to `internal/store/sqlite.go`:
+Append to `internal/store/sqlite.go` (and add `"strings"` to its import block):
 ```go
 func nullableUnix(t *time.Time) any {
 	if t == nil {
@@ -1092,25 +1092,7 @@ func (s *SQLiteStore) Enqueue(ctx context.Context, n *model.Notification) error 
 
 func isUniqueViolation(err error) bool {
 	// modernc.org/sqlite surfaces constraint errors in the message
-	return err != nil && (containsAny(err.Error(), "UNIQUE constraint failed", "constraint failed"))
-}
-
-func containsAny(s string, subs ...string) bool {
-	for _, sub := range subs {
-		if len(sub) <= len(s) && indexOf(s, sub) >= 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
 const notifCols = `id,idempotency_key,destination_id,snapshot_url,snapshot_method,snapshot_headers,
