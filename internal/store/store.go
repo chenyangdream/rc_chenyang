@@ -9,6 +9,7 @@ import (
 )
 
 var ErrNotFound = errors.New("not found")
+var ErrDuplicate = errors.New("duplicate idempotency key")
 
 type Store interface {
 	// destinations

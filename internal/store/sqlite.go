@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -196,4 +197,145 @@ func checkAffected(res interface{ RowsAffected() (int64, error) }) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func nullableUnix(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.Unix()
+}
+
+func (s *SQLiteStore) Enqueue(ctx context.Context, n *model.Notification) error {
+	now := time.Now()
+	if n.NextAttemptAt.IsZero() {
+		n.NextAttemptAt = now
+	}
+	var key any
+	if n.IdempotencyKey != "" {
+		key = n.IdempotencyKey
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO notifications
+		 (id,idempotency_key,destination_id,snapshot_url,snapshot_method,snapshot_headers,body,
+		  status,attempts,max_retries,next_attempt_at,claimed_at,last_error,last_status_code,
+		  source,event_type,created_at,updated_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		n.ID, key, n.DestinationID, n.SnapshotURL, n.SnapshotMethod, mustJSON(n.SnapshotHeaders),
+		n.Body, model.StatusPending, 0, n.MaxRetries, n.NextAttemptAt.Unix(), nil, "", 0,
+		n.Source, n.EventType, now.Unix(), now.Unix())
+	if err != nil && isUniqueViolation(err) {
+		return ErrDuplicate
+	}
+	return err
+}
+
+func isUniqueViolation(err error) bool {
+	// modernc.org/sqlite surfaces constraint errors in the message
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+const notifCols = `id,idempotency_key,destination_id,snapshot_url,snapshot_method,snapshot_headers,
+	body,status,attempts,max_retries,next_attempt_at,claimed_at,last_error,last_status_code,
+	source,event_type,created_at,updated_at`
+
+func scanNotification(sc scanner) (*model.Notification, error) {
+	var n model.Notification
+	var key sql.NullString
+	var headers string
+	var nextAt, created, updated int64
+	var claimed sql.NullInt64
+	err := sc.Scan(&n.ID, &key, &n.DestinationID, &n.SnapshotURL, &n.SnapshotMethod, &headers,
+		&n.Body, &n.Status, &n.Attempts, &n.MaxRetries, &nextAt, &claimed, &n.LastError,
+		&n.LastStatusCode, &n.Source, &n.EventType, &created, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	n.IdempotencyKey = key.String
+	n.SnapshotHeaders, err = parseJSON(headers)
+	if err != nil {
+		return nil, err
+	}
+	n.NextAttemptAt = time.Unix(nextAt, 0)
+	if claimed.Valid {
+		t := time.Unix(claimed.Int64, 0)
+		n.ClaimedAt = &t
+	}
+	n.CreatedAt = time.Unix(created, 0)
+	n.UpdatedAt = time.Unix(updated, 0)
+	return &n, nil
+}
+
+func (s *SQLiteStore) GetNotification(ctx context.Context, id string) (*model.Notification, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+notifCols+` FROM notifications WHERE id=?`, id)
+	return scanNotification(row)
+}
+
+func (s *SQLiteStore) GetByIdempotencyKey(ctx context.Context, key string) (*model.Notification, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+notifCols+` FROM notifications WHERE idempotency_key=?`, key)
+	return scanNotification(row)
+}
+
+func (s *SQLiteStore) ClaimDue(ctx context.Context, limit int, now time.Time, lease time.Duration) ([]*model.Notification, error) {
+	staleBefore := now.Add(-lease).Unix()
+	rows, err := s.db.QueryContext(ctx,
+		`UPDATE notifications SET status=?, claimed_at=?, updated_at=?
+		 WHERE id IN (
+		   SELECT id FROM notifications
+		   WHERE (status=? AND next_attempt_at<=?)
+		      OR (status=? AND claimed_at < ?)
+		   ORDER BY next_attempt_at
+		   LIMIT ?
+		 )
+		 RETURNING `+notifCols,
+		model.StatusInFlight, now.Unix(), now.Unix(),
+		model.StatusPending, now.Unix(),
+		model.StatusInFlight, staleBefore,
+		limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*model.Notification
+	for rows.Next() {
+		n, err := scanNotification(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) MarkSucceeded(ctx context.Context, id string, statusCode int) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE notifications SET status=?, last_status_code=?, claimed_at=NULL, updated_at=? WHERE id=?`,
+		model.StatusSucceeded, statusCode, time.Now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	return checkAffected(res)
+}
+
+func (s *SQLiteStore) MarkRetry(ctx context.Context, id string, attempts int, nextAttemptAt time.Time, lastErr string, statusCode int) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE notifications SET status=?, attempts=?, next_attempt_at=?, last_error=?, last_status_code=?, claimed_at=NULL, updated_at=? WHERE id=?`,
+		model.StatusPending, attempts, nextAttemptAt.Unix(), lastErr, statusCode, time.Now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	return checkAffected(res)
+}
+
+func (s *SQLiteStore) MarkDead(ctx context.Context, id string, lastErr string, statusCode int) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE notifications SET status=?, last_error=?, last_status_code=?, claimed_at=NULL, updated_at=? WHERE id=?`,
+		model.StatusDead, lastErr, statusCode, time.Now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	return checkAffected(res)
 }
