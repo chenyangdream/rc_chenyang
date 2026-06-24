@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Notification Relay — 管理后台</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f5f6fa; color: #1a1a2e; }
+  header { background: #16213e; color: #fff; padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 18px; font-weight: 600; }
+  header .badge { background: #0f3460; padding: 3px 10px; border-radius: 12px; font-size: 12px; }
+  nav { background: #fff; border-bottom: 1px solid #e2e8f0; padding: 0 24px; display: flex; gap: 0; }
+  nav button { background: none; border: none; padding: 14px 20px; cursor: pointer; font-size: 14px; color: #64748b; border-bottom: 3px solid transparent; transition: all .15s; }
+  nav button.active { color: #0f3460; border-bottom-color: #0f3460; font-weight: 600; }
+  nav button:hover:not(.active) { color: #1a1a2e; background: #f8fafc; }
+  main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+  .panel { display: none; } .panel.active { display: block; }
+
+  /* cards */
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .card-header h2 { font-size: 16px; font-weight: 600; }
+
+  /* table */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 10px 12px; background: #f8fafc; border-bottom: 2px solid #e2e8f0; color: #64748b; font-weight: 600; white-space: nowrap; }
+  td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; word-break: break-all; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #f8fafc; }
+
+  /* badges */
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .tag-green { background: #dcfce7; color: #16a34a; }
+  .tag-red   { background: #fee2e2; color: #dc2626; }
+  .tag-blue  { background: #dbeafe; color: #1d4ed8; }
+  .tag-gray  { background: #f1f5f9; color: #64748b; }
+
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 6px; border: none; cursor: pointer; font-size: 13px; font-weight: 500; transition: all .15s; }
+  .btn-primary  { background: #0f3460; color: #fff; }
+  .btn-primary:hover  { background: #16213e; }
+  .btn-outline  { background: #fff; color: #0f3460; border: 1px solid #cbd5e1; }
+  .btn-outline:hover  { background: #f8fafc; }
+  .btn-danger   { background: #fff; color: #dc2626; border: 1px solid #fca5a5; }
+  .btn-danger:hover   { background: #fef2f2; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+  /* form */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .form-full { grid-column: 1/-1; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #64748b; margin-bottom: 4px; }
+  input, textarea, select { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; outline: none; transition: border .15s; }
+  input:focus, textarea:focus { border-color: #0f3460; }
+  textarea { resize: vertical; min-height: 80px; font-family: monospace; font-size: 12px; }
+  .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+
+  /* modal */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 100; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: #fff; border-radius: 12px; padding: 24px; width: 600px; max-width: 95vw; max-height: 90vh; overflow-y: auto; }
+  .modal h3 { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+
+  /* request log */
+  .req-list { display: flex; flex-direction: column; gap: 10px; }
+  .req-item { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+  .req-item-header { display: flex; gap: 10px; align-items: center; padding: 8px 14px; background: #f8fafc; cursor: pointer; user-select: none; font-size: 13px; }
+  .req-item-header:hover { background: #f1f5f9; }
+  .req-item-body { padding: 12px 14px; font-family: monospace; font-size: 12px; background: #1e293b; color: #e2e8f0; display: none; }
+  .req-item-body.open { display: block; }
+  pre { white-space: pre-wrap; word-break: break-all; }
+  .req-meta { font-size: 11px; color: #94a3b8; margin-left: auto; }
+
+  /* empty state */
+  .empty { text-align: center; padding: 40px; color: #94a3b8; font-size: 14px; }
+
+  /* toast */
+  #toast { position: fixed; bottom: 24px; right: 24px; background: #1e293b; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 200; }
+  #toast.show { opacity: 1; }
+
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #cbd5e1; border-top-color: #0f3460; border-radius: 50%; animation: spin .6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Notification Relay</h1>
+  <span class="badge">管理后台</span>
+</header>
+
+<nav>
+  <button class="active" onclick="switchTab('destinations')">目标端点</button>
+  <button onclick="switchTab('requests')">收到的请求</button>
+</nav>
+
+<main>
+  <!-- ── destinations panel ── -->
+  <div id="panel-destinations" class="panel active">
+    <div class="card">
+      <div class="card-header">
+        <h2>目标端点列表</h2>
+        <button class="btn btn-primary" onclick="openCreateModal()">＋ 新增端点</button>
+      </div>
+      <div id="dest-table-wrap">
+        <div class="empty"><span class="spinner"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── requests panel ── -->
+  <div id="panel-requests" class="panel">
+    <div class="card">
+      <div class="card-header">
+        <h2>收到的请求</h2>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <select id="dest-filter" onchange="loadRequests()" style="width:260px;">
+            <option value="">— 选择端点 —</option>
+          </select>
+          <button class="btn btn-outline" onclick="loadRequests()">刷新</button>
+        </div>
+      </div>
+      <div id="req-list-wrap"><div class="empty">请先选择端点</div></div>
+    </div>
+  </div>
+</main>
+
+<!-- modal -->
+<div id="modal" class="modal-overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <h3 id="modal-title">新增端点</h3>
+    <div class="form-grid" id="modal-form">
+      <div>
+        <label>ID <span style="color:#dc2626">*</span></label>
+        <input id="f-id" placeholder="crm.subscription-paid">
+      </div>
+      <div>
+        <label>Name</label>
+        <input id="f-name" placeholder="CRM 系统">
+      </div>
+      <div class="form-full">
+        <label>URL <span style="color:#dc2626">*</span></label>
+        <input id="f-url" placeholder="https://vendor.example.com/webhook">
+      </div>
+      <div>
+        <label>Method</label>
+        <select id="f-method"><option>POST</option><option>PUT</option><option>PATCH</option></select>
+      </div>
+      <div>
+        <label>Auth (Bearer / Basic …)</label>
+        <input id="f-auth" placeholder="Bearer token （写入后脱敏展示）">
+      </div>
+      <div>
+        <label>Timeout (ms)</label>
+        <input id="f-timeout" type="number" value="10000">
+      </div>
+      <div>
+        <label>Max Retries</label>
+        <input id="f-retries" type="number" value="8">
+      </div>
+      <div class="form-full">
+        <label>静态 Headers（JSON 对象）</label>
+        <textarea id="f-headers" placeholder='{"Content-Type":"application/json"}'></textarea>
+      </div>
+      <div>
+        <label>启用</label>
+        <select id="f-enabled"><option value="true">是</option><option value="false">否</option></select>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-outline" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" id="modal-save" onclick="saveDestination()">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── config ──────────────────────────────────────────
+const ADMIN_TOKEN = document.cookie.match(/adminToken=([^;]+)/)?.[1] || promptToken();
+
+function promptToken() {
+  const t = localStorage.getItem('adminToken') || window.prompt('请输入 X-Admin-Token：');
+  if (t) localStorage.setItem('adminToken', t);
+  return t || '';
+}
+
+function adminHeaders() {
+  return { 'Content-Type': 'application/json', 'X-Admin-Token': localStorage.getItem('adminToken') || '' };
+}
+
+// ── utils ─────────────────────────────────────────
+function toast(msg, ok = true) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.background = ok ? '#1e293b' : '#991b1b';
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('panel-' + tab).classList.add('active');
+  event.target.classList.add('active');
+  if (tab === 'destinations') loadDestinations();
+  if (tab === 'requests') { populateDestFilter(); loadRequests(); }
+}
+
+// ── destinations ──────────────────────────────────
+let destCache = [];
+
+async function loadDestinations() {
+  const wrap = document.getElementById('dest-table-wrap');
+  wrap.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+  try {
+    const r = await fetch('/destinations', { headers: adminHeaders() });
+    if (r.status === 401) { toast('Admin Token 无效，请刷新页面重新输入', false); localStorage.removeItem('adminToken'); return; }
+    destCache = await r.json();
+    renderDestTable(destCache);
+  } catch(e) { wrap.innerHTML = `<div class="empty">加载失败: ${e.message}</div>`; }
+}
+
+function renderDestTable(dests) {
+  const wrap = document.getElementById('dest-table-wrap');
+  if (!dests.length) { wrap.innerHTML = '<div class="empty">暂无端点，点击右上角新增</div>'; return; }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr>
+        <th>ID</th><th>Name</th><th>URL</th><th>Method</th>
+        <th>Timeout</th><th>Retries</th><th>状态</th><th>操作</th>
+      </tr></thead>
+      <tbody>${dests.map(d => `
+        <tr>
+          <td><code>${d.id}</code></td>
+          <td>${d.name || '—'}</td>
+          <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${d.url}">${d.url}</td>
+          <td><span class="tag tag-blue">${d.method || 'POST'}</span></td>
+          <td>${d.timeout_ms}ms</td>
+          <td>${d.max_retries}</td>
+          <td><span class="tag ${d.enabled ? 'tag-green' : 'tag-red'}">${d.enabled ? '启用' : '停用'}</span></td>
+          <td>
+            <button class="btn btn-outline btn-sm" onclick="openEditModal('${d.id}')">编辑</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteDestination('${d.id}')">删除</button>
+          </td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+// ── modal ─────────────────────────────────────────
+let editingID = null;
+
+function openCreateModal() {
+  editingID = null;
+  document.getElementById('modal-title').textContent = '新增端点';
+  document.getElementById('f-id').disabled = false;
+  ['id','name','url','auth'].forEach(k => document.getElementById('f-'+k).value = '');
+  document.getElementById('f-method').value = 'POST';
+  document.getElementById('f-timeout').value = 10000;
+  document.getElementById('f-retries').value = 8;
+  document.getElementById('f-headers').value = '{"Content-Type":"application/json"}';
+  document.getElementById('f-enabled').value = 'true';
+  document.getElementById('modal').classList.add('open');
+}
+
+function openEditModal(id) {
+  const d = destCache.find(x => x.id === id);
+  if (!d) return;
+  editingID = id;
+  document.getElementById('modal-title').textContent = '编辑端点';
+  document.getElementById('f-id').value = d.id;
+  document.getElementById('f-id').disabled = true;
+  document.getElementById('f-name').value = d.name || '';
+  document.getElementById('f-url').value = d.url;
+  document.getElementById('f-method').value = d.method || 'POST';
+  document.getElementById('f-auth').value = d.auth === '***' ? '' : (d.auth || '');
+  document.getElementById('f-timeout').value = d.timeout_ms;
+  document.getElementById('f-retries').value = d.max_retries;
+  document.getElementById('f-headers').value = d.headers ? JSON.stringify(d.headers, null, 2) : '';
+  document.getElementById('f-enabled').value = String(d.enabled);
+  document.getElementById('modal').classList.add('open');
+}
+
+function closeModal() { document.getElementById('modal').classList.remove('open'); }
+
+async function saveDestination() {
+  const id = document.getElementById('f-id').value.trim();
+  const url = document.getElementById('f-url').value.trim();
+  if (!url) { toast('URL 不能为空', false); return; }
+  if (!editingID && !id) { toast('ID 不能为空', false); return; }
+
+  let headers = {};
+  const hraw = document.getElementById('f-headers').value.trim();
+  if (hraw) {
+    try { headers = JSON.parse(hraw); } catch { toast('Headers JSON 格式有误', false); return; }
+  }
+
+  const body = {
+    id, name: document.getElementById('f-name').value.trim(),
+    url, method: document.getElementById('f-method').value,
+    auth: document.getElementById('f-auth').value.trim(),
+    timeout_ms: parseInt(document.getElementById('f-timeout').value),
+    max_retries: parseInt(document.getElementById('f-retries').value),
+    headers, enabled: document.getElementById('f-enabled').value === 'true',
+  };
+
+  const btn = document.getElementById('modal-save');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+
+  try {
+    let r;
+    if (editingID) {
+      r = await fetch(`/destinations/${editingID}`, { method: 'PUT', headers: adminHeaders(), body: JSON.stringify(body) });
+    } else {
+      r = await fetch('/destinations', { method: 'POST', headers: adminHeaders(), body: JSON.stringify(body) });
+    }
+    const data = await r.json();
+    if (!r.ok) { toast(data.error || '保存失败', false); return; }
+    toast(editingID ? '已更新' : '已创建');
+    closeModal();
+    loadDestinations();
+  } catch(e) { toast(e.message, false); }
+  finally { btn.disabled = false; btn.textContent = '保存'; }
+}
+
+async function deleteDestination(id) {
+  if (!confirm(`确认删除端点 "${id}"？`)) return;
+  try {
+    const r = await fetch(`/destinations/${id}`, { method: 'DELETE', headers: adminHeaders() });
+    if (r.status === 204) { toast('已删除'); loadDestinations(); }
+    else { const d = await r.json(); toast(d.error || '删除失败', false); }
+  } catch(e) { toast(e.message, false); }
+}
+
+// ── received requests ─────────────────────────────
+function populateDestFilter() {
+  const sel = document.getElementById('dest-filter');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">— 选择端点 —</option>';
+  destCache.forEach(d => {
+    const o = document.createElement('option');
+    o.value = d.url;
+    o.textContent = `${d.id}  (${d.url})`;
+    if (d.url === prev) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+
+async function loadRequests() {
+  const url = document.getElementById('dest-filter').value;
+  const wrap = document.getElementById('req-list-wrap');
+  if (!url) { wrap.innerHTML = '<div class="empty">请先选择端点</div>'; return; }
+
+  // parse origin from dest url
+  let origin;
+  try { origin = new URL(url).origin; } catch { wrap.innerHTML = '<div class="empty">端点 URL 解析失败</div>'; return; }
+
+  wrap.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+  try {
+    const r = await fetch(origin + '/requests');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const recs = await r.json();
+    renderRequests(wrap, recs.reverse()); // newest first
+  } catch(e) {
+    wrap.innerHTML = `<div class="empty">无法连接到 ${origin}/requests — 请确认 mock vendors 正在运行<br><small>${e.message}</small></div>`;
+  }
+}
+
+function renderRequests(wrap, recs) {
+  if (!recs.length) { wrap.innerHTML = '<div class="empty">暂无收到的请求</div>'; return; }
+  wrap.innerHTML = '<div class="req-list">' + recs.map((rec, i) => `
+    <div class="req-item">
+      <div class="req-item-header" onclick="toggleReq(${i})">
+        <span class="tag tag-blue">${rec.method}</span>
+        <span>${rec.path}</span>
+        <span class="tag ${rec.destination_id ? 'tag-gray' : 'tag-red'}">${rec.destination_id || 'unknown'}</span>
+        <span class="req-meta">${rec.time}</span>
+      </div>
+      <div class="req-item-body" id="req-body-${i}">
+        <pre>${formatReqDetail(rec)}</pre>
+      </div>
+    </div>`).join('') + '</div>';
+}
+
+function toggleReq(i) {
+  const el = document.getElementById('req-body-' + i);
+  el.classList.toggle('open');
+}
+
+function formatReqDetail(rec) {
+  const lines = [];
+  if (rec.authorization) lines.push(`Authorization: ${rec.authorization}`);
+  if (rec.content_type)  lines.push(`Content-Type:  ${rec.content_type}`);
+  lines.push('');
+  lines.push(rec.body ? JSON.stringify(rec.body, null, 2) : '(empty body)');
+  return lines.join('\n').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// ── init ──────────────────────────────────────────
+loadDestinations();
+</script>
+</body>
+</html>

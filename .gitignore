@@ -1,1 +1,16 @@
 .DS_Store
+.env
+
+# 构建产物
+/bin/
+/mockvendors
+/relay
+
+# dev.sh 运行时文件
+/.dev/
+
+# 本地运行状态
+/relay.db
+/relay.db-shm
+/relay.db-wal
+/logs/
