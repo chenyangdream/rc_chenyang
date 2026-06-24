@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"math/rand"
 	"net/http"
 	"time"
@@ -51,7 +52,7 @@ func (d *Dispatcher) Run(ctx context.Context) {
 		case <-ticker.C:
 			if _, err := d.Tick(ctx); err != nil {
 				// log-and-continue; transient store errors shouldn't kill the loop
-				fmt.Printf("dispatch tick error: %v\n", err)
+				log.Printf("dispatch: tick error: %v", err)
 			}
 		}
 	}
@@ -82,17 +83,25 @@ func (d *Dispatcher) deliverOne(ctx context.Context, n *model.Notification) {
 	code, derr := d.send(ctx, n)
 	switch retry.Classify(code, derr) {
 	case retry.OutcomeSuccess:
-		_ = d.store.MarkSucceeded(ctx, n.ID, code)
+		if err := d.store.MarkSucceeded(ctx, n.ID, code); err != nil {
+			log.Printf("dispatch: MarkSucceeded %s: %v", n.ID, err)
+		}
 	case retry.OutcomePermanent:
-		_ = d.store.MarkDead(ctx, n.ID, n.Attempts+1, errString(code, derr), code)
+		if err := d.store.MarkDead(ctx, n.ID, n.Attempts+1, errString(code, derr), code); err != nil {
+			log.Printf("dispatch: MarkDead %s: %v", n.ID, err)
+		}
 	case retry.OutcomeRetry:
 		attempts := n.Attempts + 1
 		if attempts >= n.MaxRetries {
-			_ = d.store.MarkDead(ctx, n.ID, attempts, errString(code, derr), code)
+			if err := d.store.MarkDead(ctx, n.ID, attempts, errString(code, derr), code); err != nil {
+				log.Printf("dispatch: MarkDead %s: %v", n.ID, err)
+			}
 			return
 		}
 		delay := retry.Backoff(attempts, d.cfg.Backoff, rand.Float64)
-		_ = d.store.MarkRetry(ctx, n.ID, attempts, time.Now().Add(delay), errString(code, derr), code)
+		if err := d.store.MarkRetry(ctx, n.ID, attempts, time.Now().Add(delay), errString(code, derr), code); err != nil {
+			log.Printf("dispatch: MarkRetry %s: %v", n.ID, err)
+		}
 	}
 }
 
@@ -109,7 +118,7 @@ func (d *Dispatcher) send(ctx context.Context, n *model.Notification) (int, erro
 		return 0, err
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	return resp.StatusCode, nil
 }
 

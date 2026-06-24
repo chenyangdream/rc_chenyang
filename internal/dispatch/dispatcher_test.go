@@ -109,6 +109,9 @@ func TestDeliver4xxIsPermanent(t *testing.T) {
 	if got.Status != model.StatusDead {
 		t.Errorf("status = %v, want dead", got.Status)
 	}
+	if got.Attempts != 1 {
+		t.Errorf("attempts = %d, want 1", got.Attempts)
+	}
 	if atomic.LoadInt32(&hits) != 1 {
 		t.Errorf("hits = %d, want 1 (no retry on 4xx)", hits)
 	}
