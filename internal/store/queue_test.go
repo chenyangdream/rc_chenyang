@@ -123,7 +123,7 @@ func TestMarkDead(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := s.GetNotification(ctx, "n1")
-	if got.Status != model.StatusDead || got.LastError != "400 bad" {
+	if got.Status != model.StatusDead || got.LastError != "400 bad" || got.LastStatusCode != 400 {
 		t.Errorf("after dead: %+v", got)
 	}
 }

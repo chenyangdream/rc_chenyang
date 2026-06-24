@@ -1115,7 +1115,10 @@ func scanNotification(sc scanner) (*model.Notification, error) {
 		return nil, err
 	}
 	n.IdempotencyKey = key.String
-	n.SnapshotHeaders = parseJSON(headers)
+	n.SnapshotHeaders, err = parseJSON(headers)
+	if err != nil {
+		return nil, err
+	}
 	n.NextAttemptAt = time.Unix(nextAt, 0)
 	if claimed.Valid {
 		t := time.Unix(claimed.Int64, 0)

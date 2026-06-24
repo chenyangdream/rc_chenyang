@@ -199,13 +199,6 @@ func checkAffected(res interface{ RowsAffected() (int64, error) }) error {
 	return nil
 }
 
-func nullableUnix(t *time.Time) any {
-	if t == nil {
-		return nil
-	}
-	return t.Unix()
-}
-
 func (s *SQLiteStore) Enqueue(ctx context.Context, n *model.Notification) error {
 	now := time.Now()
 	if n.NextAttemptAt.IsZero() {
