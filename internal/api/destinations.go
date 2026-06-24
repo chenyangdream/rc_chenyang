@@ -95,6 +95,14 @@ func (s *Server) updateDestination(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json")
 		return
 	}
+	if in.URL == "" {
+		writeError(w, http.StatusBadRequest, "url is required")
+		return
+	}
+	if in.Auth == "***" {
+		writeError(w, http.StatusBadRequest, "auth must be the real credential, not the masked value \"***\"")
+		return
+	}
 	if err := s.validator.ValidateURL(in.URL); err != nil {
 		writeError(w, http.StatusBadRequest, "url rejected: "+err.Error())
 		return

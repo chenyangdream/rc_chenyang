@@ -72,6 +72,36 @@ func TestCreateAndGetDestinationMasksAuth(t *testing.T) {
 	}
 }
 
+func TestUpdateDestinationRejectsEmptyURL(t *testing.T) {
+	h := newTestServer(t).Handler()
+	rec := do(t, h, "POST", "/destinations", "admin-tok", map[string]any{
+		"id": "d1", "url": "https://x.example.com/h", "enabled": true,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create code = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = do(t, h, "PUT", "/destinations/d1", "admin-tok", map[string]any{"name": "x", "enabled": true})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("code = %d, want 400", rec.Code)
+	}
+}
+
+func TestUpdateDestinationRejectsMaskedAuth(t *testing.T) {
+	h := newTestServer(t).Handler()
+	rec := do(t, h, "POST", "/destinations", "admin-tok", map[string]any{
+		"id": "d1", "url": "https://x.example.com/h", "auth": "Bearer secret", "enabled": true,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create code = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = do(t, h, "PUT", "/destinations/d1", "admin-tok", map[string]any{
+		"url": "https://x.example.com/h", "auth": "***",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("code = %d, want 400", rec.Code)
+	}
+}
+
 func TestCreateDestinationRejectsPrivateURL(t *testing.T) {
 	srv := newTestServer(t)
 	srv.validator.Resolve = func(host string) ([]net.IP, error) { return []net.IP{net.ParseIP("10.0.0.1")}, nil }
