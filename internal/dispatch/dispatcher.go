@@ -84,11 +84,11 @@ func (d *Dispatcher) deliverOne(ctx context.Context, n *model.Notification) {
 	case retry.OutcomeSuccess:
 		_ = d.store.MarkSucceeded(ctx, n.ID, code)
 	case retry.OutcomePermanent:
-		_ = d.store.MarkDead(ctx, n.ID, errString(code, derr), code)
+		_ = d.store.MarkDead(ctx, n.ID, n.Attempts+1, errString(code, derr), code)
 	case retry.OutcomeRetry:
 		attempts := n.Attempts + 1
 		if attempts >= n.MaxRetries {
-			_ = d.store.MarkDead(ctx, n.ID, errString(code, derr), code)
+			_ = d.store.MarkDead(ctx, n.ID, attempts, errString(code, derr), code)
 			return
 		}
 		delay := retry.Backoff(attempts, d.cfg.Backoff, rand.Float64)

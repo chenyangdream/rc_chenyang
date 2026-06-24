@@ -323,10 +323,10 @@ func (s *SQLiteStore) MarkRetry(ctx context.Context, id string, attempts int, ne
 	return checkAffected(res)
 }
 
-func (s *SQLiteStore) MarkDead(ctx context.Context, id string, lastErr string, statusCode int) error {
+func (s *SQLiteStore) MarkDead(ctx context.Context, id string, attempts int, lastErr string, statusCode int) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE notifications SET status=?, attempts=attempts+1, last_error=?, last_status_code=?, claimed_at=NULL, updated_at=? WHERE id=?`,
-		model.StatusDead, lastErr, statusCode, time.Now().Unix(), id)
+		`UPDATE notifications SET status=?, attempts=?, last_error=?, last_status_code=?, claimed_at=NULL, updated_at=? WHERE id=?`,
+		model.StatusDead, attempts, lastErr, statusCode, time.Now().Unix(), id)
 	if err != nil {
 		return err
 	}

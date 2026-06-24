@@ -119,11 +119,11 @@ func TestMarkDead(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	_ = s.Enqueue(ctx, sampleNotif("n1", ""))
-	if err := s.MarkDead(ctx, "n1", "400 bad", 400); err != nil {
+	if err := s.MarkDead(ctx, "n1", 1, "400 bad", 400); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetNotification(ctx, "n1")
-	if got.Status != model.StatusDead || got.LastError != "400 bad" || got.LastStatusCode != 400 {
+	if got.Status != model.StatusDead || got.LastError != "400 bad" || got.LastStatusCode != 400 || got.Attempts != 1 {
 		t.Errorf("after dead: %+v", got)
 	}
 }

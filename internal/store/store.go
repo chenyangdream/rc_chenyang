@@ -26,7 +26,7 @@ type Store interface {
 	ClaimDue(ctx context.Context, limit int, now time.Time, lease time.Duration) ([]*model.Notification, error)
 	MarkSucceeded(ctx context.Context, id string, statusCode int) error
 	MarkRetry(ctx context.Context, id string, attempts int, nextAttemptAt time.Time, lastErr string, statusCode int) error
-	MarkDead(ctx context.Context, id string, lastErr string, statusCode int) error
+	MarkDead(ctx context.Context, id string, attempts int, lastErr string, statusCode int) error
 
 	Close() error
 }
