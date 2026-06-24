@@ -9,7 +9,10 @@ import (
 )
 
 var ErrNotFound = errors.New("not found")
-var ErrDuplicate = errors.New("duplicate idempotency key")
+
+// ErrDuplicate is returned when an insert violates a unique constraint —
+// a repeated destination id or notification idempotency key.
+var ErrDuplicate = errors.New("duplicate key")
 
 type Store interface {
 	// destinations

@@ -62,3 +62,15 @@ func TestDestinationCRUD(t *testing.T) {
 		t.Errorf("after delete err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestCreateDestinationDuplicate(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	d := &model.Destination{ID: "dup.id", URL: "https://x.example.com/h", Method: "POST"}
+	if err := s.CreateDestination(ctx, d); err != nil {
+		t.Fatalf("first Create: %v", err)
+	}
+	if err := s.CreateDestination(ctx, d); !errors.Is(err, ErrDuplicate) {
+		t.Errorf("second Create err = %v, want ErrDuplicate", err)
+	}
+}

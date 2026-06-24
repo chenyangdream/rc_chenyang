@@ -72,6 +72,18 @@ func TestCreateAndGetDestinationMasksAuth(t *testing.T) {
 	}
 }
 
+func TestCreateDestinationDuplicateReturns409(t *testing.T) {
+	h := newTestServer(t).Handler()
+	body := map[string]any{"id": "d1", "url": "https://x.example.com/h", "enabled": true}
+	if rec := do(t, h, "POST", "/destinations", "admin-tok", body); rec.Code != http.StatusCreated {
+		t.Fatalf("first create code = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec := do(t, h, "POST", "/destinations", "admin-tok", body)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("duplicate create code = %d, want 409 body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestUpdateDestinationRejectsEmptyURL(t *testing.T) {
 	h := newTestServer(t).Handler()
 	rec := do(t, h, "POST", "/destinations", "admin-tok", map[string]any{

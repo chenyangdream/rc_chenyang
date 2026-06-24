@@ -1,0 +1,339 @@
+# Notification Relay — 手动测试用例
+# 工具：VS Code REST Client 插件 / JetBrains HTTP Client / httpyac
+#
+# 全量顺序执行：httpyac requests.http --all
+# 单条执行：     httpyac requests.http --name "注册广告系统"
+#
+# Token 配置：修改下方变量，或通过 httpyac 环境文件覆盖
+
+@baseUrl    = http://localhost:8080
+@adminToken = ec123e4bfa04db16a517bb7375f674167c1cd2dcaf0994c8665f1f9cf254061f
+@apiKey     = 98b7e435b8a51e718ced16ecb9ea9e47
+
+# 每次执行生成一个唯一 runId（仅一次，全文件共享），
+# 用作 idempotency_key 后缀，使整套用例可重复运行而不被幂等命中。
+{{
+  exports.runId = Date.now().toString(36);
+}}
+
+# ─────────────────────────────────────────────
+# 0. 清理残留（无断言；首次运行返回 404 属正常）
+# ─────────────────────────────────────────────
+
+### 清理广告系统 destination
+DELETE {{baseUrl}}/destinations/ad-system.user-registered
+X-Admin-Token: {{adminToken}}
+
+### 清理 CRM destination
+DELETE {{baseUrl}}/destinations/crm.subscription-paid
+X-Admin-Token: {{adminToken}}
+
+### 清理库存 destination
+DELETE {{baseUrl}}/destinations/inventory.product-purchased
+X-Admin-Token: {{adminToken}}
+
+### 清理 SSRF 测试 destination（通常不存在，仅以防万一）
+DELETE {{baseUrl}}/destinations/ssrf-test
+X-Admin-Token: {{adminToken}}
+
+# ─────────────────────────────────────────────
+# 1. 目标端点注册
+# ─────────────────────────────────────────────
+
+### 注册广告系统
+# @name regAd
+POST {{baseUrl}}/destinations
+X-Admin-Token: {{adminToken}}
+Content-Type: application/json
+
+{
+  "id": "ad-system.user-registered",
+  "url": "http://localhost:9001/webhook/ad-conversion",
+  "headers": {
+    "Authorization": "Bearer ad-secret-token",
+    "Content-Type": "application/json"
+  },
+  "enabled": true
+}
+
+?? status == 201
+?? body id == ad-system.user-registered
+?? body enabled == true
+
+### 注册 CRM 系统
+# @name regCrm
+POST {{baseUrl}}/destinations
+X-Admin-Token: {{adminToken}}
+Content-Type: application/json
+
+{
+  "id": "crm.subscription-paid",
+  "url": "http://localhost:9002/webhook/contact-update",
+  "headers": {
+    "Authorization": "Bearer crm-secret-token",
+    "Content-Type": "application/json"
+  },
+  "enabled": true
+}
+
+?? status == 201
+?? body id == crm.subscription-paid
+
+### 注册库存系统
+# @name regInv
+POST {{baseUrl}}/destinations
+X-Admin-Token: {{adminToken}}
+Content-Type: application/json
+
+{
+  "id": "inventory.product-purchased",
+  "url": "http://localhost:9003/webhook/inventory-change",
+  "headers": {
+    "Authorization": "Bearer inventory-secret-token",
+    "Content-Type": "application/json"
+  },
+  "enabled": true
+}
+
+?? status == 201
+?? body id == inventory.product-purchased
+
+# ─────────────────────────────────────────────
+# 2. 目标端点查询 / 修改
+# ─────────────────────────────────────────────
+
+### 查询所有 destinations
+GET {{baseUrl}}/destinations
+X-Admin-Token: {{adminToken}}
+
+?? status == 200
+?? body length >= 1
+
+### 查询单个 destination
+GET {{baseUrl}}/destinations/crm.subscription-paid
+X-Admin-Token: {{adminToken}}
+
+?? status == 200
+?? body url == http://localhost:9002/webhook/contact-update
+
+### 更新 destination（调低超时和重试）
+PUT {{baseUrl}}/destinations/crm.subscription-paid
+X-Admin-Token: {{adminToken}}
+Content-Type: application/json
+
+{
+  "url": "http://localhost:9002/webhook/contact-update",
+  "headers": {
+    "Authorization": "Bearer crm-secret-token",
+    "Content-Type": "application/json"
+  },
+  "timeout_ms": 5000,
+  "max_retries": 5,
+  "enabled": true
+}
+
+?? status == 200
+?? body timeout_ms == 5000
+?? body max_retries == 5
+
+# ─────────────────────────────────────────────
+# 3. 提交通知
+# ─────────────────────────────────────────────
+
+### 用户注册 → 广告系统转化回调
+# @name submitAd
+POST {{baseUrl}}/notifications
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "destination_id": "ad-system.user-registered",
+  "idempotency_key": "ad-user-registered-{{runId}}",
+  "source": "user-service",
+  "event_type": "user.registered",
+  "body": {
+    "event": "user_registered",
+    "user_id": "u_123",
+    "campaign_id": "camp_456",
+    "channel": "google",
+    "registered_at": "2026-06-24T12:00:00Z"
+  }
+}
+
+?? status == 202
+?? body status == pending
+
+### 订阅付款 → CRM 系统
+# @name submitCrm
+POST {{baseUrl}}/notifications
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "destination_id": "crm.subscription-paid",
+  "idempotency_key": "crm-subscription-paid-{{runId}}",
+  "source": "billing-service",
+  "event_type": "subscription.paid",
+  "body": {
+    "event": "subscription_paid",
+    "user_id": "u_123",
+    "order_id": "order_789",
+    "plan": "pro",
+    "amount": 99,
+    "currency": "USD",
+    "paid_at": "2026-06-24T12:05:00Z"
+  }
+}
+
+?? status == 202
+?? body status == pending
+
+### 商品购买 → 库存系统
+# @name submitInv
+POST {{baseUrl}}/notifications
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "destination_id": "inventory.product-purchased",
+  "idempotency_key": "inv-product-purchased-{{runId}}",
+  "source": "order-service",
+  "event_type": "product.purchased",
+  "body": {
+    "event": "product_purchased",
+    "user_id": "u_123",
+    "order_id": "order_789",
+    "product_id": "sku_789",
+    "quantity": 2,
+    "purchased_at": "2026-06-24T12:05:30Z"
+  }
+}
+
+?? status == 202
+
+# ─────────────────────────────────────────────
+# 4. 查询通知状态（等待 dispatcher 投递）
+# ─────────────────────────────────────────────
+
+### 查询广告通知状态
+# @sleep 2000
+# @ref submitAd
+GET {{baseUrl}}/notifications/{{submitAd.id}}
+X-API-Key: {{apiKey}}
+
+?? status == 200
+?? body status == succeeded
+
+### 查询 CRM 通知状态
+# @ref submitCrm
+GET {{baseUrl}}/notifications/{{submitCrm.id}}
+X-API-Key: {{apiKey}}
+
+?? status == 200
+?? body status == succeeded
+
+### 查询库存通知状态
+# @ref submitInv
+GET {{baseUrl}}/notifications/{{submitInv.id}}
+X-API-Key: {{apiKey}}
+
+?? status == 200
+?? body status == succeeded
+
+# ─────────────────────────────────────────────
+# 5. 幂等性验证
+# ─────────────────────────────────────────────
+
+### 重复提交相同 idempotency_key，应返回第一次的 id
+# @name submitCrmDup
+POST {{baseUrl}}/notifications
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "destination_id": "crm.subscription-paid",
+  "idempotency_key": "crm-subscription-paid-{{runId}}",
+  "body": {
+    "event": "subscription_paid",
+    "user_id": "u_123",
+    "order_id": "order_789"
+  }
+}
+
+?? status == 200
+?? body id == {{submitCrm.id}}
+
+# ─────────────────────────────────────────────
+# 6. 错误场景
+# ─────────────────────────────────────────────
+
+### 未知 destination_id → 400
+POST {{baseUrl}}/notifications
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "destination_id": "non-existent",
+  "body": {"event": "test"}
+}
+
+?? status == 400
+?? body error == unknown destination_id
+
+### 缺少 destination_id → 400
+POST {{baseUrl}}/notifications
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "body": {"event": "test"}
+}
+
+?? status == 400
+
+### 无效 API Key → 401
+POST {{baseUrl}}/notifications
+X-API-Key: wrong-key
+Content-Type: application/json
+
+{
+  "destination_id": "crm.subscription-paid",
+  "body": {"event": "test"}
+}
+
+?? status == 401
+
+### 无效 Admin Token → 401
+GET {{baseUrl}}/destinations
+X-Admin-Token: wrong-token
+
+?? status == 401
+
+### SSRF 防护：注册 AWS 元数据地址 → 400
+POST {{baseUrl}}/destinations
+X-Admin-Token: {{adminToken}}
+Content-Type: application/json
+
+{
+  "id": "ssrf-test",
+  "url": "http://169.254.169.254/latest/meta-data",
+  "enabled": true
+}
+
+?? status == 400
+
+# ─────────────────────────────────────────────
+# 7. 清理（删除测试 destination）
+# ─────────────────────────────────────────────
+
+### 删除广告系统 destination
+DELETE {{baseUrl}}/destinations/ad-system.user-registered
+X-Admin-Token: {{adminToken}}
+
+?? status == 204
+
+### 删除后再查询 → 404
+GET {{baseUrl}}/destinations/ad-system.user-registered
+X-Admin-Token: {{adminToken}}
+
+?? status == 404

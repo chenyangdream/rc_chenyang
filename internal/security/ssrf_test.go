@@ -58,6 +58,30 @@ func TestValidateURLLiteralPublicIP(t *testing.T) {
 	}
 }
 
+func TestAllowPrivateStillBlocksMetadata(t *testing.T) {
+	v := NewValidator()
+	v.AllowPrivate = true // dev mode: loopback/RFC1918 permitted
+	cases := []struct {
+		name    string
+		url     string
+		wantErr bool
+	}{
+		{"loopback allowed in dev", "http://127.0.0.1:9001/webhook", false},
+		{"private allowed in dev", "http://10.0.0.5/webhook", false},
+		{"metadata still blocked", "http://169.254.169.254/latest/meta-data", true},
+		{"link-local v6 still blocked", "http://[fe80::1]/x", true},
+		{"unspecified still blocked", "http://0.0.0.0/x", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := v.ValidateURL(c.url)
+			if (err != nil) != c.wantErr {
+				t.Errorf("ValidateURL(%q) err=%v, wantErr=%v", c.url, err, c.wantErr)
+			}
+		})
+	}
+}
+
 func TestAllowHTTPFalse(t *testing.T) {
 	v := NewValidator()
 	v.AllowHTTP = false

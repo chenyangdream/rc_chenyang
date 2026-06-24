@@ -1,12 +1,16 @@
 package api
 
 import (
+	"embed"
 	"encoding/json"
 	"net/http"
 
 	"github.com/claudechen/rc_chenyang/internal/security"
 	"github.com/claudechen/rc_chenyang/internal/store"
 )
+
+//go:embed static/admin.html
+var staticFS embed.FS
 
 type Server struct {
 	store             store.Store
@@ -23,15 +27,24 @@ func NewServer(st store.Store, v *security.Validator, apiKeys map[string]bool, a
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	// admin UI
+	mux.HandleFunc("GET /admin", s.serveAdmin)
+	mux.HandleFunc("GET /admin/", s.serveAdmin)
 	// destinations (admin)
 	mux.HandleFunc("POST /destinations", s.requireAdmin(s.createDestination))
 	mux.HandleFunc("GET /destinations", s.requireAdmin(s.listDestinations))
 	mux.HandleFunc("GET /destinations/{id}", s.requireAdmin(s.getDestination))
 	mux.HandleFunc("PUT /destinations/{id}", s.requireAdmin(s.updateDestination))
 	mux.HandleFunc("DELETE /destinations/{id}", s.requireAdmin(s.deleteDestination))
-	// notifications (caller) — registered in Task 8
+	// notifications (caller)
 	s.registerNotificationRoutes(mux)
 	return mux
+}
+
+func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request) {
+	data, _ := staticFS.ReadFile("static/admin.html")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(data)
 }
 
 func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
@@ -63,3 +76,4 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
+

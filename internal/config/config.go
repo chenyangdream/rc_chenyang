@@ -21,6 +21,7 @@ type Config struct {
 	BackoffCap        time.Duration
 	APIKeys           map[string]bool
 	AdminToken        string
+	AllowPrivateURLs  bool // dev only: disable SSRF private-IP check
 }
 
 func Load() (*Config, error) {
@@ -35,6 +36,7 @@ func Load() (*Config, error) {
 		BackoffBase:       envDur("RELAY_BACKOFF_BASE", time.Second),
 		BackoffFactor:     envFloat("RELAY_BACKOFF_FACTOR", 2.0),
 		BackoffCap:        envDur("RELAY_BACKOFF_CAP", 5*time.Minute),
+		AllowPrivateURLs:  os.Getenv("RELAY_ALLOW_PRIVATE_URLS") == "true",
 		AdminToken:        os.Getenv("RELAY_ADMIN_TOKEN"),
 	}
 	c.APIKeys = map[string]bool{}

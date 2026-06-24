@@ -113,6 +113,7 @@ func (d *Dispatcher) send(ctx context.Context, n *model.Notification) (int, erro
 	for k, v := range n.SnapshotHeaders {
 		req.Header.Set(k, v)
 	}
+	req.Header.Set("X-Relay-Destination-ID", n.DestinationID)
 	resp, err := d.client.Do(req)
 	if err != nil {
 		return 0, err

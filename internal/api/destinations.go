@@ -57,6 +57,10 @@ func (s *Server) createDestination(w http.ResponseWriter, r *http.Request) {
 		Auth: in.Auth, TimeoutMS: in.TimeoutMS, MaxRetries: in.MaxRetries, Enabled: in.Enabled,
 	}
 	if err := s.store.CreateDestination(r.Context(), d); err != nil {
+		if errors.Is(err, store.ErrDuplicate) {
+			writeError(w, http.StatusConflict, "destination already exists")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

@@ -104,6 +104,9 @@ func (s *SQLiteStore) CreateDestination(ctx context.Context, d *model.Destinatio
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.Name, d.URL, d.Method, mustJSON(d.Headers), d.Auth, d.TimeoutMS, d.MaxRetries,
 		boolToInt(d.Enabled), now, now)
+	if err != nil && isUniqueViolation(err) {
+		return ErrDuplicate
+	}
 	return err
 }
 

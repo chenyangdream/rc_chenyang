@@ -27,7 +27,9 @@ func main() {
 	}
 	defer st.Close()
 
-	srv := api.NewServer(st, security.NewValidator(), cfg.APIKeys, cfg.AdminToken,
+	v := security.NewValidator()
+	v.AllowPrivate = cfg.AllowPrivateURLs
+	srv := api.NewServer(st, v, cfg.APIKeys, cfg.AdminToken,
 		int(cfg.DefaultTimeout.Milliseconds()), cfg.DefaultMaxRetries)
 
 	disp := dispatch.New(st, dispatch.Config{
