@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -77,14 +78,20 @@ func mustJSON(m map[string]string) string {
 	if m == nil {
 		m = map[string]string{}
 	}
-	b, _ := json.Marshal(m)
+	b, err := json.Marshal(m)
+	if err != nil {
+		// map[string]string always marshals cleanly; a failure here is a programmer/runtime bug, not bad input.
+		panic(fmt.Sprintf("mustJSON: marshal map[string]string: %v", err))
+	}
 	return string(b)
 }
 
-func parseJSON(s string) map[string]string {
+func parseJSON(s string) (map[string]string, error) {
 	m := map[string]string{}
-	_ = json.Unmarshal([]byte(s), &m)
-	return m
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
 func (s *SQLiteStore) CreateDestination(ctx context.Context, d *model.Destination) error {
@@ -163,7 +170,10 @@ func scanDestination(sc scanner) (*model.Destination, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.Headers = parseJSON(headers)
+	d.Headers, err = parseJSON(headers)
+	if err != nil {
+		return nil, err
+	}
 	d.Enabled = enabled != 0
 	d.CreatedAt = time.Unix(created, 0)
 	d.UpdatedAt = time.Unix(updated, 0)
